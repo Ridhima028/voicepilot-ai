@@ -1,0 +1,43 @@
+# Caddy: the only service exposed to the internet. Gets and renews a free
+# HTTPS certificate for {$API_DOMAIN} automatically, redirects HTTP -> HTTPS,
+# and routes requests to the right container.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$API_DOMAIN} {
+	# Reject oversized uploads at the door, before they reach the API.
+	request_body {
+		max_size {$MAX_REQUEST_BODY}
+	}
+
+	# Presigned audio links: https://API_DOMAIN/<bucket>/<key>?X-Amz-Signature=...
+	# The signature covers the host AND the path, so the request is passed to
+	# MinIO completely unchanged (same path, same Host header). Only reads are
+	# allowed through; the bucket stays private, so a link without a valid
+	# signature still gets AccessDenied from MinIO.
+	@audio {
+		method GET HEAD
+		path /{$S3_BUCKET}/*
+	}
+	handle @audio {
+		reverse_proxy minio:9000
+	}
+
+	# Everything else is the FastAPI app.
+	handle {
+		reverse_proxy backend:8000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -1,0 +1,161 @@
+# =============================================================================
+# Production stack: ONE Linux VM (x86 or ARM), frontend on Vercel.
+#
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+#
+# Only Caddy is reachable from the internet (80/443). Postgres, Redis, MinIO,
+# the API, the worker and beat talk on Docker's private network only.
+# Images build natively on the VM, so the same file works on amd64 and arm64
+# (every base image used here is published for both).
+# =============================================================================
+
+# Shared settings, reused below with YAML anchors (<<: *name).
+x-logging: &logging
+  # Rotate container logs so they can't fill the disk.
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-backend-image: &backend-image
+  build:
+    context: ./backend
+  image: voicepilot-backend:prod
+
+x-backend-env: &backend-env
+  env_file:
+    - .env.prod
+  environment:
+    # Built from .env.prod values, so each secret is written down only once.
+    DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    REDIS_URL: redis://redis:6379/0
+    S3_ENDPOINT_URL: http://minio:9000
+    # Presigned audio links are signed for the public HTTPS host; Caddy
+    # forwards /<bucket>/* there to MinIO unchanged (see Caddyfile).
+    S3_PUBLIC_ENDPOINT_URL: https://${API_DOMAIN}
+    S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+    S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+
+x-backend-deps: &backend-deps
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    minio:
+      condition: service_healthy
+
+services:
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+      S3_BUCKET: ${S3_BUCKET}
+      # A little above MAX_UPLOAD_SIZE_MB, so FastAPI returns the friendly
+      # 413 message for anything between the two.
+      MAX_REQUEST_BODY: ${MAX_REQUEST_BODY:-30MB}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data        # certificates: keep them, or Let's Encrypt rate-limits you
+      - caddy-config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *logging
+
+  backend:
+    <<: [*backend-image, *backend-env, *backend-deps]
+    restart: unless-stopped
+    # --proxy-headers: trust Caddy's X-Forwarded-For so rate limits see the
+    # visitor's real IP. Safe because only Caddy can reach this container.
+    command: >
+      uvicorn main:app --host 0.0.0.0 --port 8000
+      --proxy-headers --forwarded-allow-ips=*
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *logging
+
+  worker:
+    <<: [*backend-image, *backend-env, *backend-deps]
+    restart: unless-stopped
+    command: celery -A celery_app.celery_app worker --loglevel=info --concurrency=1
+    volumes:
+      - whisper-models:/root/.cache/huggingface   # model downloaded once, kept across deploys
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A celery_app.celery_app inspect ping -d celery@$$HOSTNAME --timeout 10"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
+    logging: *logging
+
+  beat:
+    # Exactly ONE instance: never scale this service, or every sweep runs twice.
+    <<: [*backend-image, *backend-env, *backend-deps]
+    restart: unless-stopped
+    command: celery -A celery_app.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    logging: *logging
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Append-only file: queued jobs and rate-limit counters survive a restart.
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:
+  whisper-models:
+  caddy-data:
+  caddy-config:
