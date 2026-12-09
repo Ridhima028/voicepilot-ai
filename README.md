@@ -136,6 +136,10 @@ To run more workers: `docker compose up --scale worker=3`
 
 ---
 
+## Deployment
+
+The live demo runs the backend on one Linux VM with Docker Compose (`docker-compose.prod.yml`, Caddy for automatic HTTPS) and the frontend on Vercel, deployed by GitHub Actions after the tests pass. Step-by-step guide: **[DEPLOY.md](DEPLOY.md)**.
+
 ## Configuration
 
 | Variable | Default | Description |
