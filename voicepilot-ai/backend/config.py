@@ -94,3 +94,19 @@ STUDY_PACK_STALE_SECONDS = int(os.getenv("STUDY_PACK_STALE_SECONDS", "900"))
 MAX_REQUEUES = int(os.getenv("MAX_REQUEUES", "2"))
 # How often Celery Beat runs the sweeper.
 SWEEP_INTERVAL_SECONDS = int(os.getenv("SWEEP_INTERVAL_SECONDS", "300"))
+
+# --- Production safety: per-user / per-IP rate limits (services/rate_limit.py) ---
+# Off by default so local development isn't throttled; .env.prod turns it on.
+RATE_LIMIT_ENABLED = os.getenv("RATE_LIMIT_ENABLED", "false").lower() == "true"
+RATE_LIMIT_UPLOADS_PER_DAY = int(os.getenv("RATE_LIMIT_UPLOADS_PER_DAY", "3"))
+# Each AI item counts once ("Generate everything" counts each item it creates).
+RATE_LIMIT_AI_PER_DAY = int(os.getenv("RATE_LIMIT_AI_PER_DAY", "20"))
+RATE_LIMIT_SIGNUPS_PER_HOUR = int(os.getenv("RATE_LIMIT_SIGNUPS_PER_HOUR", "5"))
+RATE_LIMIT_LOGINS_PER_MINUTE = int(os.getenv("RATE_LIMIT_LOGINS_PER_MINUTE", "10"))
+
+# --- Public demo account ---
+# Read-only: it can view everything but every write returns 403, so visitors
+# can't delete the sample or spend credits. Its login is shown on the login
+# page (via GET /config) on purpose. Leave empty to disable.
+DEMO_EMAIL = (os.getenv("DEMO_EMAIL") or "").strip().lower() or None
+DEMO_PASSWORD = os.getenv("DEMO_PASSWORD") or None

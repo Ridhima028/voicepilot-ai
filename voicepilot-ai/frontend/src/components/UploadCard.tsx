@@ -216,8 +216,12 @@ export default function UploadCard() {
           {ytEnabled && (
             <form className="yt-form" onSubmit={importYoutube}>
               <label htmlFor="yt-url" className="yt-label">
-                ▶ YouTube link
+                ▶ YouTube link <span className="muted small">(best-effort)</span>
               </label>
+              <p className="muted small yt-note">
+                YouTube often blocks downloads from servers. If it fails, download the audio yourself and
+                upload the file above.
+              </p>
               <div className="yt-row">
                 <input
                   id="yt-url"

@@ -11,7 +11,7 @@ from database import Base
 from migrations import run_additive_migrations
 from routers import auth, lectures
 from services.storage import ensure_bucket
-from config import CORS_ORIGINS, YOUTUBE_IMPORT_ENABLED
+from config import CORS_ORIGINS, DEMO_EMAIL, DEMO_PASSWORD, YOUTUBE_IMPORT_ENABLED
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -53,7 +53,15 @@ def home():
 @app.get("/config")
 def public_config():
     """Feature flags the frontend needs before login. Public: no secrets here."""
-    return {"youtube_import": YOUTUBE_IMPORT_ENABLED}
+    return {
+        "youtube_import": YOUTUBE_IMPORT_ENABLED,
+        # Public on purpose: the login page offers "Try the demo". The account
+        # is read-only (dependencies.get_writable_user), so sharing it is safe.
+        "demo": (
+            {"email": DEMO_EMAIL, "password": DEMO_PASSWORD}
+            if DEMO_EMAIL and DEMO_PASSWORD else None
+        ),
+    }
 
 
 @app.get("/health")

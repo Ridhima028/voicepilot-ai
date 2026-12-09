@@ -15,6 +15,10 @@ from services.llm_service import (
 )
 
 
+# Every item "Generate everything" can produce (chapters only with segments).
+STUDY_PACK_FIELDS = ["summary", "notes", "key_concepts", "quiz", "flashcards", "mindmap", "chapters"]
+
+
 async def build_study_pack(lecture: Lecture, regenerate: bool = False) -> dict:
     """
     Fills in summary, notes, key concepts, quiz, flashcards, mind map and

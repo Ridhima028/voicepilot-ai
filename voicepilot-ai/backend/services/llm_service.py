@@ -30,6 +30,16 @@ class LLMGenerationError(Exception):
     pass
 
 
+class LLMUnavailableError(LLMGenerationError):
+    """The AI provider is temporarily refusing work: rate-limited (429) or out
+    of credit (402). Not a bug in the request; the message is user-facing."""
+    pass
+
+
+LLM_BUSY_MESSAGE = "The AI service is busy right now (rate limited). Please try again in a minute."
+LLM_NO_CREDIT_MESSAGE = "The AI service is temporarily unavailable (out of credit). Please try again later."
+
+
 # Kept as an alias so existing imports/except clauses don't break.
 QuizGenerationError = LLMGenerationError
 
@@ -142,6 +152,8 @@ async def _generate_with_retry(client, prompt: str, config):
                 or "UNAVAILABLE" in error_text
             )
             if not is_unavailable or attempt == 2:
+                if "429" in error_text or "RESOURCE_EXHAUSTED" in error_text:
+                    raise LLMUnavailableError(LLM_BUSY_MESSAGE) from error
                 raise
             await asyncio.sleep(2 ** attempt)
 
@@ -184,7 +196,12 @@ async def _generate_openrouter(
                         "OpenRouter returned an unexpected response."
                     ) from e
 
+            if response.status_code == 402:
+                # Out of credit: retrying won't help.
+                raise LLMUnavailableError(LLM_NO_CREDIT_MESSAGE)
             if response.status_code not in {408, 429, 500, 502, 503, 504} or attempt == 2:
+                if response.status_code == 429:
+                    raise LLMUnavailableError(LLM_BUSY_MESSAGE)
                 raise LLMGenerationError(
                     f"Qwen generation failed: {response.status_code} {response.text[:300]}"
                 )

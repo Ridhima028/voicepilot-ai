@@ -117,4 +117,4 @@ def test_public_config_reports_flag(monkeypatch, enabled):
     res = TestClient(main.app).get("/config")
 
     assert res.status_code == 200
-    assert res.json() == {"youtube_import": enabled}
+    assert res.json()["youtube_import"] is enabled

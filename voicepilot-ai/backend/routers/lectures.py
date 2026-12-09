@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from celery_app import celery_app
 from database import get_db
-from dependencies import get_current_user
+from dependencies import get_current_user, get_writable_user
 from models.lecture import Lecture, set_status
 from models.user import User
 from schemas.lecture import (
@@ -23,14 +23,16 @@ from services import storage, youtube_service
 from services.llm_service import (
     generate_summary, generate_notes, generate_quiz, generate_flashcards,
     generate_key_concepts, generate_mindmap, generate_chapters,
-    LLMGenerationError,
+    LLMGenerationError, LLMUnavailableError,
 )
 from services.export_service import render_study_pack_html
-from services.study_pack import build_study_pack
+from services.study_pack import STUDY_PACK_FIELDS, build_study_pack
 from config import (
     MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_MB, ALLOWED_EXTENSIONS, S3_PRESIGNED_EXPIRY_SECONDS,
     MAX_DURATION_SECONDS, MAX_DURATION_MINUTES, YOUTUBE_IMPORT_ENABLED,
+    RATE_LIMIT_AI_PER_DAY, RATE_LIMIT_UPLOADS_PER_DAY,
 )
+from services.rate_limit import check_rate_limit
 
 router = APIRouter(
     prefix="/lectures",
@@ -40,6 +42,24 @@ router = APIRouter(
 # How long the API waits for YouTube metadata before giving up. The actual
 # download happens in the worker, never in the request.
 YOUTUBE_INFO_TIMEOUT_SECONDS = 20
+
+DAY_SECONDS = 24 * 60 * 60
+
+
+def _check_upload_limit(user: User) -> None:
+    check_rate_limit(
+        "uploads", f"user:{user.id}", RATE_LIMIT_UPLOADS_PER_DAY, DAY_SECONDS,
+        f"You've reached today's limit of {RATE_LIMIT_UPLOADS_PER_DAY} lecture uploads.",
+    )
+
+
+def _check_ai_limit(user_id: int, cost: int = 1) -> None:
+    check_rate_limit(
+        "ai", f"user:{user_id}", RATE_LIMIT_AI_PER_DAY, DAY_SECONDS,
+        f"You've reached today's limit of {RATE_LIMIT_AI_PER_DAY} AI generations.",
+        cost=cost,
+    )
+
 
 # Statuses where a job is already queued or running for the lecture.
 IN_PROGRESS_STATUSES = ("queued", "downloading", "processing")
@@ -63,7 +83,7 @@ async def transcribe_lecture(
     request: Request,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     # --- Type validation: MIME type isn't fully trustworthy on its own —
     # browsers recording audio in-browser often send "video/webm" or
@@ -88,6 +108,9 @@ async def transcribe_lecture(
             status_code=413,
             detail=f"File too large. Max allowed size is {MAX_UPLOAD_SIZE_MB}MB."
         )
+
+    # Counted after the cheap checks above, before any real work.
+    _check_upload_limit(current_user)
 
     # Unique object key so uploads never overwrite each other. Prefixed by
     # user id so one user's files are grouped (easy to list/delete/audit).
@@ -163,7 +186,7 @@ async def transcribe_lecture(
 async def import_from_youtube(
     payload: YouTubeImport,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     """
     Queues a YouTube video for transcription. The API only checks the link
@@ -177,6 +200,8 @@ async def import_from_youtube(
         url = youtube_service.validate_youtube_url(payload.url)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+    _check_upload_limit(current_user)
 
     # yt-dlp is blocking; run it in a thread and cap how long we wait.
     try:
@@ -382,10 +407,15 @@ async def _generate_field(
 ):
     _ensure_not_auto_generating(lecture)
     if getattr(lecture, field) and not regenerate:
-        return lecture
+        return lecture  # cached: free, not counted
+
+    _check_ai_limit(lecture.user_id)
 
     try:
         setattr(lecture, field, await generator())
+    except LLMUnavailableError as e:
+        # Provider rate-limited us or ran out of credit: temporary, say so.
+        raise HTTPException(status_code=503, detail=str(e), headers={"Retry-After": "60"})
     except LLMGenerationError as e:
         raise HTTPException(status_code=502, detail=str(e))
     except Exception as e:
@@ -404,7 +434,7 @@ async def create_summary(
     lecture_id: int,
     regenerate: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     lecture = _get_owned_completed_lecture(lecture_id, db, current_user)
     return await _generate_field(
@@ -419,7 +449,7 @@ async def create_notes(
     lecture_id: int,
     regenerate: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     """Rich Markdown notes including Mermaid diagrams, tables and LaTeX."""
     lecture = _get_owned_completed_lecture(lecture_id, db, current_user)
@@ -436,7 +466,7 @@ async def create_quiz(
     num_questions: int = Query(5, ge=1, le=20),
     regenerate: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     lecture = _get_owned_completed_lecture(lecture_id, db, current_user)
     return await _generate_field(
@@ -452,7 +482,7 @@ async def create_flashcards(
     num_cards: int = Query(10, ge=1, le=40),
     regenerate: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     lecture = _get_owned_completed_lecture(lecture_id, db, current_user)
     return await _generate_field(
@@ -467,7 +497,7 @@ async def create_key_concepts(
     lecture_id: int,
     regenerate: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     """Glossary of terms with definitions, importance ranking and cross-links."""
     lecture = _get_owned_completed_lecture(lecture_id, db, current_user)
@@ -483,7 +513,7 @@ async def create_mindmap(
     lecture_id: int,
     regenerate: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     """Mermaid `mindmap` source for the lecture's topic hierarchy."""
     lecture = _get_owned_completed_lecture(lecture_id, db, current_user)
@@ -499,7 +529,7 @@ async def create_chapters(
     lecture_id: int,
     regenerate: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     """Timestamped chapter outline, built from the transcript's segments."""
     lecture = _get_owned_completed_lecture(lecture_id, db, current_user)
@@ -525,7 +555,7 @@ async def create_study_pack(
     lecture_id: int,
     regenerate: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     """
     Generates every piece of study material in one request.
@@ -537,6 +567,8 @@ async def create_study_pack(
     """
     lecture = _get_owned_completed_lecture(lecture_id, db, current_user)
     _ensure_not_auto_generating(lecture)
+    pending = [f for f in STUDY_PACK_FIELDS if regenerate or not getattr(lecture, f)]
+    _check_ai_limit(lecture.user_id, cost=len(pending))
 
     # Same code path as the worker's automatic study pack (services/study_pack.py).
     result = await build_study_pack(lecture, regenerate=regenerate)
@@ -568,7 +600,7 @@ def export_study_pack(
 def retry_transcription(
     lecture_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     """
     Re-runs transcription on a lecture that failed. The original audio is
@@ -615,7 +647,7 @@ def retry_transcription(
 def delete_lecture(
     lecture_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_writable_user),
 ):
     """Deletes the lecture row AND its audio object — no orphaned files left behind."""
     lecture = _get_owned_lecture(lecture_id, db, current_user)
