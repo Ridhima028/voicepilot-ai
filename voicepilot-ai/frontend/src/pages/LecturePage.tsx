@@ -10,6 +10,8 @@ import Quiz from "../components/Quiz";
 import StatusBadge from "../components/StatusBadge";
 import Transcript from "../components/Transcript";
 import { usePolling } from "../hooks/usePolling";
+import { useAuth } from "../context/AuthContext";
+import { useIsDemo } from "../hooks/useServerConfig";
 import { IN_PROGRESS, api, errorMessage, formatTime, isStudyPackRunning } from "../services/api";
 import type { AiField, Lecture, StudyPackStatus } from "../services/api";
 
@@ -37,6 +39,8 @@ function hasContent(lecture: Lecture, field: AiField): boolean {
 }
 
 export default function LecturePage() {
+  // The public demo account can look but not change anything (the API enforces it too).
+  const readOnly = useIsDemo(useAuth().email);
   const { id: idParam } = useParams();
   const id = Number(idParam);
   const navigate = useNavigate();
@@ -238,7 +242,7 @@ export default function LecturePage() {
               : "“Generate everything” is running. This tab fills in when it finishes, and its buttons unlock then."}
           </p>
         )}
-        {!filled && !busy && (
+        {!filled && !busy && !readOnly && (
           <div className="empty-ai">
             <p className="muted">No {label.toLowerCase()} yet.</p>
             <button
@@ -251,18 +255,21 @@ export default function LecturePage() {
             </button>
           </div>
         )}
+        {!filled && readOnly && <p className="muted">Not available in the demo.</p>}
         {filled && (
           <>
-            <div className="regen-row">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => generate(field, true)}
-                disabled={busy || packRunning}
-              >
-                ↻ Regenerate
-              </button>
-            </div>
+            {!readOnly && (
+              <div className="regen-row">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => generate(field, true)}
+                  disabled={busy || packRunning}
+                >
+                  ↻ Regenerate
+                </button>
+              </div>
+            )}
             <div className={busy ? "dimmed" : undefined}>{content}</div>
           </>
         )}
@@ -310,26 +317,30 @@ export default function LecturePage() {
         )}
 
         <div className="actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={generateEverything}
-            disabled={!completed || packRunning}
-          >
-            {packRunning ? (
-              <>
-                <span className="spinner spinner-xs" aria-hidden="true" /> Generating…
-              </>
-            ) : (
-              "✨ Generate everything"
-            )}
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={generateEverything}
+              disabled={!completed || packRunning}
+            >
+              {packRunning ? (
+                <>
+                  <span className="spinner spinner-xs" aria-hidden="true" /> Generating…
+                </>
+              ) : (
+                "✨ Generate everything"
+              )}
+            </button>
+          )}
           <button type="button" className="btn btn-ghost" onClick={exportPack} disabled={!completed}>
             Export
           </button>
-          <button type="button" className="btn btn-danger" onClick={remove}>
-            Delete
-          </button>
+          {!readOnly && (
+            <button type="button" className="btn btn-danger" onClick={remove}>
+              Delete
+            </button>
+          )}
         </div>
 
         {actionError && (

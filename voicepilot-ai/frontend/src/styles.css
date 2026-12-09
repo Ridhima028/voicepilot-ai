@@ -1241,3 +1241,25 @@ pre {
 .yt-note {
   margin: -4px 0 4px;
 }
+
+/* Public demo account */
+.demo-banner {
+  background: var(--info-soft);
+  color: var(--info);
+  text-align: center;
+  padding: 8px 16px;
+  font-size: 0.9rem;
+}
+
+.demo-cta {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.demo-cta p {
+  margin: 0;
+}

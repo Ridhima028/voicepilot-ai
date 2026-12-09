@@ -116,6 +116,8 @@ export interface AudioUrl {
 /** GET /config — public feature flags. */
 export interface ServerConfig {
   youtube_import: boolean;
+  /** Public read-only demo login, shown as "Try the demo"; null if disabled. */
+  demo: { email: string; password: string } | null;
 }
 
 export interface Health {

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useServerConfig } from "../hooks/useServerConfig";
 import { errorMessage } from "../services/api";
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 
 export default function AuthPage({ mode }: Props) {
   const { login, signup } = useAuth();
+  const demo = useServerConfig()?.demo ?? null;
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -17,6 +19,18 @@ export default function AuthPage({ mode }: Props) {
   const [busy, setBusy] = useState(false);
 
   const isSignup = mode === "signup";
+
+  async function tryDemo() {
+    if (!demo) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await login(demo.email, demo.password);
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -83,6 +97,18 @@ export default function AuthPage({ mode }: Props) {
             {busy ? "Please wait…" : isSignup ? "Sign up" : "Log in"}
           </button>
         </form>
+
+        {demo && !isSignup && (
+          <div className="demo-cta">
+            <span className="muted small">or</span>
+            <button type="button" className="btn btn-ghost btn-block" onClick={tryDemo} disabled={busy}>
+              👀 Try the demo (no sign-up)
+            </button>
+            <p className="muted small">
+              Opens a read-only account with a fully processed sample lecture.
+            </p>
+          </div>
+        )}
 
         <p className="auth-switch">
           {isSignup ? (

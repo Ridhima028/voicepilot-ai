@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import StatusBadge from "../components/StatusBadge";
 import UploadCard from "../components/UploadCard";
+import { useAuth } from "../context/AuthContext";
+import { useIsDemo } from "../hooks/useServerConfig";
 import { usePolling } from "../hooks/usePolling";
 import { IN_PROGRESS, api, errorMessage, formatTime, isStudyPackRunning, parseServerDate } from "../services/api";
 import type { LectureListItem } from "../services/api";
@@ -17,6 +19,7 @@ const CHIPS: [keyof LectureListItem, string][] = [
 ];
 
 export default function Dashboard() {
+  const isDemo = useIsDemo(useAuth().email);
   const [lectures, setLectures] = useState<LectureListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +42,7 @@ export default function Dashboard() {
 
   return (
     <div className="stack">
-      <UploadCard />
+      {!isDemo && <UploadCard />}
 
       <section className="card">
         <h2 className="card-title">Your lectures</h2>

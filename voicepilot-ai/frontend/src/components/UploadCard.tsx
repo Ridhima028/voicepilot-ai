@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent, FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { useServerConfig } from "../hooks/useServerConfig";
 import { api, errorMessage, formatTime } from "../services/api";
 
 // Mirrors ALLOWED_EXTENSIONS in backend/config.py.
@@ -27,7 +28,7 @@ export default function UploadCard() {
 
   // YouTube import state. Hidden until the server says the feature is on,
   // and stays hidden if that check fails.
-  const [ytEnabled, setYtEnabled] = useState(false);
+  const ytEnabled = useServerConfig()?.youtube_import ?? false;
   const [ytUrl, setYtUrl] = useState("");
   const [ytBusy, setYtBusy] = useState(false);
   const [ytError, setYtError] = useState<string | null>(null);
@@ -39,16 +40,6 @@ export default function UploadCard() {
     return () => window.clearInterval(id);
   }, [recording]);
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .getConfig()
-      .then((cfg) => !cancelled && setYtEnabled(cfg.youtube_import))
-      .catch(() => !cancelled && setYtEnabled(false));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Stop the microphone if the user navigates away mid-recording.
   useEffect(

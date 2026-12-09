@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useIsDemo } from "../hooks/useServerConfig";
 import { usePolling } from "../hooks/usePolling";
 import { api } from "../services/api";
 
@@ -15,6 +16,7 @@ const HEALTH_LABEL: Record<HealthState, string> = {
 
 export default function AppLayout() {
   const { email, logout } = useAuth();
+  const isDemo = useIsDemo(email);
   const [health, setHealth] = useState<HealthState>("checking");
 
   const checkHealth = useCallback(() => {
@@ -46,6 +48,15 @@ export default function AppLayout() {
           </div>
         </div>
       </header>
+      {isDemo && (
+        <div className="demo-banner" role="status">
+          You're exploring the <strong>read-only demo</strong>. To upload your own lectures,{" "}
+          <Link to="/signup" onClick={logout}>
+            create a free account
+          </Link>
+          .
+        </div>
+      )}
       <main className="container">
         <Outlet />
       </main>
