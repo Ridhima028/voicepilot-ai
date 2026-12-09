@@ -11,7 +11,7 @@ from database import Base
 from migrations import run_additive_migrations
 from routers import auth, lectures
 from services.storage import ensure_bucket
-from config import YOUTUBE_IMPORT_ENABLED
+from config import CORS_ORIGINS, YOUTUBE_IMPORT_ENABLED
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -28,12 +28,16 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+# Only the frontend's own origin (the Vercel URL in production) may call the
+# API from a browser. Auth is a Bearer token in a header, not a cookie, so
+# credentials mode isn't needed.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],   # Development ke liye
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After"],
 )
 
 app.include_router(auth.router)

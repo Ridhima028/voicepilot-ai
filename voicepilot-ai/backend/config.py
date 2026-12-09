@@ -17,6 +17,21 @@ MAX_DURATION_SECONDS = MAX_DURATION_MINUTES * 60
 _whisper_language = os.getenv("WHISPER_LANGUAGE", "en").strip().lower()
 WHISPER_LANGUAGE = None if _whisper_language in ("", "auto") else _whisper_language
 
+# Whisper model size and precision. "small" is more accurate; "base" is about
+# 2x faster and lighter, a better fit for a small CPU-only server. int8 runs
+# well on CPUs (x86 and ARM) with little accuracy loss.
+WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
+WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
+
+# Browser origins allowed to call the API directly (comma-separated), e.g.
+# https://voicepilot.vercel.app. Local dev goes through the Vite proxy, which
+# is same-origin and doesn't need CORS at all.
+CORS_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+    if origin.strip()
+]
+
 # Whisper needs an actual audio format it can decode. UploadFile.content_type
 # comes from the browser/client and isn't fully trustworthy on its own
 # (e.g. browsers recording via MediaRecorder often send "video/webm" or

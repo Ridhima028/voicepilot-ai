@@ -1,6 +1,8 @@
 from faster_whisper import WhisperModel
 
-from config import MAX_DURATION_SECONDS, MAX_DURATION_MINUTES, WHISPER_LANGUAGE
+from config import (
+    MAX_DURATION_SECONDS, MAX_DURATION_MINUTES, WHISPER_COMPUTE_TYPE, WHISPER_LANGUAGE, WHISPER_MODEL,
+)
 
 
 class AudioTooLongError(Exception):
@@ -11,9 +13,9 @@ class AudioTooLongError(Exception):
 
 # Load the model once when the service starts.
 model = WhisperModel(
-    "small",
+    WHISPER_MODEL,
     device="cpu",
-    compute_type="int8"
+    compute_type=WHISPER_COMPUTE_TYPE,
 )  #this loads the pretrained model
 
 

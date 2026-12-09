@@ -1,0 +1,11 @@
+# Never bake secrets or local junk into the image.
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+uploads/
+tests/
