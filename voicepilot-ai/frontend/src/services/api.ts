@@ -1,5 +1,9 @@
-// Every backend call goes through request(). Paths are prefixed with /api,
-// which the Vite dev server proxies to FastAPI (see vite.config.ts).
+// Every backend call goes through request().
+// - Production (Vercel): VITE_API_URL is the API's full URL, e.g.
+//   https://api.yourname.duckdns.org, baked in at build time.
+// - Local dev: VITE_API_URL is unset, so calls go to /api, which the Vite dev
+//   server proxies to FastAPI (see vite.config.ts) — same origin, no CORS.
+const API_BASE = (import.meta.env.VITE_API_URL ?? "").trim().replace(/\/+$/, "") || "/api";
 
 // ---------------------------------------------------------------------------
 // Types — mirror backend/schemas/*.py
@@ -176,7 +180,9 @@ export class ApiError extends Error {
   }
 }
 
-export const UNREACHABLE = "Can't reach the backend. Is it running on port 8000?";
+export const UNREACHABLE = import.meta.env.VITE_API_URL
+  ? "Can't reach the server right now. Please try again in a moment."
+  : "Can't reach the backend. Is it running on port 8000?";
 
 let unauthorizedHandler: (() => void) | null = null;
 
@@ -229,7 +235,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { method: opts.method ?? "GET", headers, body });
+    res = await fetch(`${API_BASE}${path}`, { method: opts.method ?? "GET", headers, body });
   } catch {
     throw new ApiError(UNREACHABLE, 0);
   }
