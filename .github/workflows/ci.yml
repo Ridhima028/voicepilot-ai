@@ -38,6 +38,11 @@ jobs:
         run: python -m pytest tests -v
         env:
           DATABASE_URL: sqlite://
+          # utils/security.py reads these at import time; CI has no .env.
+          # A throwaway value: tests never touch real users or tokens.
+          SECRET_KEY: ci-only-not-a-real-secret
+          ALGORITHM: HS256
+          ACCESS_TOKEN_EXPIRE_MINUTES: "60"
 
   frontend-build:
     name: Frontend type-check + build
