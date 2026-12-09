@@ -183,15 +183,36 @@ def test_summary_has_think_stripped(model_reply):
 
 def test_chapters_sorted_by_start_seconds(model_reply):
     shuffled = [
-        {"start_seconds": 300, "title": "Wrap-up", "summary": "End."},
+        {"start_seconds": 95, "title": "Wrap-up", "summary": "End."},
         {"start_seconds": 0, "title": "Intro", "summary": "Start."},
-        {"start_seconds": 95, "title": "Buckets", "summary": "Middle."},
+        {"start_seconds": 40, "title": "Buckets", "summary": "Middle."},
     ]
     model_reply(json.dumps({"chapters": shuffled}))
 
     result = run(llm_service.generate_chapters(SEGMENTS))
 
-    assert [c["start_seconds"] for c in result] == [0, 95, 300]
+    assert [c["start_seconds"] for c in result] == [0, 40, 95]
+
+
+def test_chapters_past_the_end_of_the_audio_are_dropped(model_reply):
+    # SEGMENTS ends at 100 s; the model invented chapters at 100 s and 155 s.
+    reply = [
+        {"start_seconds": 0, "title": "Intro", "summary": "Start."},
+        {"start_seconds": 95, "title": "Buckets", "summary": "Middle."},
+        {"start_seconds": 100, "title": "Exactly at the end", "summary": "Nothing to play."},
+        {"start_seconds": 155, "title": "Imaginary", "summary": "Past the end."},
+    ]
+    model_reply(json.dumps(reply))
+
+    result = run(llm_service.generate_chapters(SEGMENTS))
+
+    assert [c["start_seconds"] for c in result] == [0, 95]
+
+
+def test_chapters_all_past_the_end_raises(model_reply):
+    model_reply(json.dumps([{"start_seconds": 300, "title": "Imaginary", "summary": "x"}]))
+    with pytest.raises(LLMGenerationError):
+        run(llm_service.generate_chapters(SEGMENTS))
 
 
 # --------------------------------------------------------------------------

@@ -47,7 +47,7 @@ GEMINI_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-0
 
 # --- OpenRouter / Qwen ---
 QWEN_API_KEY = os.getenv("QWEN_API_KEY")
-QWEN_MODEL = os.getenv("QWEN_MODEL", "qwen/qwen3-8b")
+QWEN_MODEL = os.getenv("QWEN_MODEL", "qwen/qwen3.7-flash")
 # Upper bound on each reply (thinking + answer). Without it OpenRouter
 # reserves credit for the model's maximum (65k tokens) on every request,
 # which fails with 402 on a low balance even though real replies are small.

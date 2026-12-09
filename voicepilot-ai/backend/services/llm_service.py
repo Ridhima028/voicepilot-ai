@@ -528,6 +528,13 @@ async def generate_chapters(segments: list[dict]) -> list[dict]:
             "summary": item.get("summary", ""),
         })
 
+    # The model sometimes invents timestamps past the end of the lecture, and
+    # clicking such a chapter would seek beyond the audio. Drop them (clamping
+    # would just create an empty chapter at the very end).
+    audio_end = max((seg.get("end") or 0) for seg in segments)
+    if audio_end > 0:
+        validated = [c for c in validated if c["start_seconds"] < audio_end]
+
     if not validated:
         raise LLMGenerationError("No valid chapters could be parsed.")
 

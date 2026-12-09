@@ -436,29 +436,24 @@
  "mindmap": "mindmap\n  HTTPS Security\n    TLS Guarantees\n      Confidentiality\n      Integrity\n      Authentication\n    Connection Setup\n      Browser Hello\n      Server Reply\n      Shared Secret\n    Certificate Role\n      Digital Passport\n      Public Key\n      Domain Match\n    Encryption Methods\n      Asymmetric Agreement\n      Symmetric Transfer\n      Fast AES\n    Modern Deployment\n      Free Certificates\n      Easy Access\n      Universal Adoption",
  "chapters": [
   {
-   "title": "Introduction to HTTPS and Encryption",
-   "summary": "This chapter introduces HTTPS as a solution for protecting data transmitted over the web using encryption.",
-   "start_seconds": 0
+   "start_seconds": 0,
+   "title": "Introduction to HTTPS and TLS",
+   "summary": "This section introduces HTTPS as a solution for web security using TLS encryption."
   },
   {
-   "title": "TLS Guarantees: Confidentiality, Integrity, Authentication",
-   "summary": "The lecture explains the three core security guarantees provided by the Transport Layer Security protocol.",
-   "start_seconds": 20
+   "start_seconds": 20,
+   "title": "Three Guarantees of TLS",
+   "summary": "TLS provides confidentiality, integrity, and authentication for secure communications."
   },
   {
-   "title": "The TLS Handshake and Certificate Verification",
-   "summary": "This section details how browsers and servers establish trust through digital certificates and signature verification.",
-   "start_seconds": 48
+   "start_seconds": 48,
+   "title": "The TLS Handshake Process",
+   "summary": "The browser and server exchange certificates and verify identities during the initial handshake."
   },
   {
-   "title": "Key Exchange and Symmetric Encryption",
-   "summary": "The transcript covers how shared secret keys are established via Diffie-Hellman and used for fast symmetric encryption.",
-   "start_seconds": 116
-  },
-  {
-   "title": "Summary and Modern Certificate Services",
-   "summary": "The final chapter summarizes HTTPS benefits and mentions the role of free certificate services like Let's Encrypt.",
-   "start_seconds": 155
+   "start_seconds": 116,
+   "title": "Key Exchange and Encryption Methods",
+   "summary": "Asymmetric encryption establishes a shared secret key for subsequent fast symmetric data encryption."
   }
  ]
 }

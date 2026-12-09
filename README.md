@@ -36,7 +36,8 @@ flowchart TD
     W -->|"status and results"| PG
     W <-->|"audio in / out"| S3
     W -->|"download audio"| YT["YouTube"]
-    W -->|"embeddings"| EMB["Gemini embeddings"]
+    W -->|"embeddings"| EMB["Embeddings - Qwen via OpenRouter (Gemini fallback)"]
+    BEAT["Celery beat - stuck-job sweeper"] -->|"every 5 min"| R
     W -->|"7 calls in parallel"| LLM["LLM - Qwen via OpenRouter"]
     S3 -.->|"presigned audio URL"| B
 ```
@@ -71,10 +72,10 @@ Each lecture has two independent states, so an LLM failure can never mark a good
 | Storage | MinIO locally, S3-compatible (AWS S3 in production) |
 | Speech to text | faster-whisper (Whisper `small`, int8, CPU) |
 | LLM | Qwen via OpenRouter (Gemini as fallback) |
-| Embeddings | Gemini `gemini-embedding-001` |
+| Embeddings | Qwen `qwen3-embedding-8b` via OpenRouter (Gemini `gemini-embedding-001` as fallback) |
 | YouTube | yt-dlp + ffmpeg + Deno |
 | Auth | JWT (python-jose) + bcrypt |
-| Infra | Docker Compose |
+| Infra | Docker Compose, Caddy (automatic HTTPS), GitHub Actions CI/CD, Vercel (frontend) |
 
 ---
 
@@ -88,6 +89,8 @@ Each lecture has two independent states, so an LLM failure can never mark a good
 - **Concurrency guard:** manual generation returns `409` while the automatic pack is running, preventing duplicate cost and lost updates.
 - **Secure storage:** private bucket, UUID object keys per user, short-lived presigned URLs, and ownership checks on every query (IDOR-safe).
 - **Strict YouTube validation:** exact-host allowlist (blocks look-alike domains), video-id check, and duration check before anything is queued.
+- **Self-healing jobs:** workers send heartbeats with progress; a Celery Beat sweeper re-queues lectures whose worker died (compare-and-set updates, so it never double-processes a live job) and fails them after a retry limit.
+- **Abuse protection:** Redis rate limits per user (uploads, AI generations) and per IP (sign-ups, logins), and a read-only public demo account.
 - **Feature flags:** YouTube import and automatic generation can be switched off per environment.
 
 ---
@@ -145,16 +148,24 @@ The live demo runs the backend on one Linux VM with Docker Compose (`docker-comp
 | Variable | Default | Description |
 | --- | --- | --- |
 | `QWEN_API_KEY` | — | If set, all LLM generation goes to Qwen via OpenRouter |
-| `QWEN_MODEL` | `qwen/qwen3-8b` | OpenRouter model id |
+| `QWEN_MODEL` | `qwen/qwen3.7-flash` | OpenRouter model id |
 | `QWEN_MAX_TOKENS` | `8000` | Cap on each reply |
-| `GEMINI_API_KEY` | — | Embeddings, and LLM fallback when no Qwen key is set |
+| `QWEN_EMBEDDING_MODEL` | `qwen/qwen3-embedding-8b` | Embeddings for semantic chunking (when a Qwen key is set) |
+| `GEMINI_API_KEY` | — | LLM and embeddings fallback when no Qwen key is set |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model for the fallback |
 | `MAX_UPLOAD_SIZE_MB` | `200` | Largest accepted upload |
 | `MAX_DURATION_MINUTES` | `90` | Longest accepted audio or video |
+| `WHISPER_MODEL` | `small` | Whisper size (`base` is ~2x faster; used in production) |
 | `WHISPER_LANGUAGE` | `en` | Transcription language; `auto` to detect |
 | `YOUTUBE_IMPORT_ENABLED` | `true` | Set `false` on cloud servers (see limitations) |
 | `AUTO_STUDY_PACK` | `true` | Generate the study pack right after transcription |
 | `S3_PRESIGNED_EXPIRY_SECONDS` | `900` | How long an audio link stays valid |
+| `CORS_ORIGINS` | `http://localhost:5173` | Browser origins allowed to call the API (the Vercel URL in production) |
+| `RATE_LIMIT_ENABLED` | `false` | Turn on per-user/per-IP limits (`RATE_LIMIT_*` set the numbers) |
+| `DEMO_EMAIL` / `DEMO_PASSWORD` | — | Read-only demo account created by `scripts/seed_demo.py` |
+| `LEASE_SECONDS` | `600` | Heartbeat age after which a job counts as stuck (see `.env.example` for all sweeper settings) |
+
+All production settings, with recommended values, are in `voicepilot-ai/.env.prod.example`.
 
 ---
 
@@ -190,15 +201,21 @@ pip install -r requirements.txt pytest
 python -m pytest tests -v
 ```
 
-The tests cover LLM response parsing and validation, the study pack (parallel generation and partial failures), YouTube URL validation and error handling, and the YouTube feature flag. External APIs are mocked, so no keys or network are needed.
+The 179 tests cover LLM response parsing and validation (including chapters past the end of the audio), the study pack (parallel generation and partial failures), semantic-chunking embeddings, YouTube URL validation and error handling, feature flags, the stuck-job sweeper and heartbeats, rate limits, the read-only demo account and CORS. External APIs, Redis and the database are faked, so no keys, network or services are needed. GitHub Actions runs them on every push.
 
 ---
 
 ## Project structure
 
 ```
+.github/workflows/ci.yml     # tests + frontend build, then SSH deploy on main
+DEPLOY.md                    # production deployment guide
 voicepilot-ai/
-├── docker-compose.yml
+├── docker-compose.yml       # local development
+├── docker-compose.prod.yml  # production (one VM)
+├── Caddyfile                # HTTPS reverse proxy
+├── .env.prod.example        # production settings template
+├── deploy/deploy.sh         # run on the VM by CI: pull, build, health check, migrate
 ├── backend/
 │   ├── main.py              # FastAPI app, startup, /health, /config
 │   ├── celery_app.py        # Celery configuration
@@ -209,12 +226,15 @@ voicepilot-ai/
 │   │                        # youtube, study_pack, export
 │   ├── models/              # SQLAlchemy models
 │   ├── schemas/             # Pydantic request/response models
+│   ├── scripts/             # seed_demo.py (demo account + sample), migrate.py
+│   ├── seed/                # pre-processed sample lecture (JSON + audio)
 │   └── tests/
 └── frontend/
     └── src/
         ├── pages/           # Login, Dashboard, LecturePage
         ├── components/      # Upload, Quiz, Flashcards, Transcript, Mermaid...
-        └── services/api.ts  # Single API client (JWT, errors)
+        └── services/api.ts  # Single API client (JWT, errors, VITE_API_URL)
+    (vercel.json: SPA routing on Vercel)
 ```
 
 ---
@@ -231,9 +251,10 @@ voicepilot-ai/
 - [ ] RAG chat: "ask this lecture" with timestamp citations (pgvector)
 - [ ] Evaluation set for answer and retrieval quality
 - [ ] Map-reduce prompting for long lectures
-- [ ] Stale-job sweeper and per-user rate limits
+- [x] Stale-job sweeper and per-user rate limits
 - [ ] Server-Sent Events for live status
-- [ ] Production deployment
+- [x] Production deployment setup (Docker Compose + Caddy + GitHub Actions + Vercel, see DEPLOY.md)
+- [ ] Go live on the VM
 
 ---
 
